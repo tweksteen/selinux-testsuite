@@ -1,0 +1,26 @@
+/build:
+  summary: Build the kernel locally
+  order: 1
+  duration: 2h
+  test: |
+    set -ex
+
+    cd $HOME/src/linux
+
+    # Apply patches.
+    git config --global user.email test@example.com
+    git config --global user.name "test"
+    cp ${TMT_TREE}/patches/linux/* .
+    git am *.patch
+
+    # Copy previous config.
+    cp /boot/config-`uname -r`* .config
+
+    # Adapt the configuration witn default new options.
+    make olddefconfig
+
+    make -j32
+
+    make -j32 rpm-pkg
+
+    cp rpmbuild/RPMS/x86_64/*.rpm ${TMT_PLAN_DATA}/

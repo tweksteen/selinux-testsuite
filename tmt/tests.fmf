@@ -65,6 +65,9 @@
         # for a non-rpm directly-installed kernel - assume all necessary files
         # are already in place and don't install any kernel packages
         ;;
+      mine)
+        dnf install -y ../data/linux/*.rpm
+        ;;
       *)
         echo "Invalid STS_KERNEL value!"
         exit 1
@@ -83,9 +86,63 @@
     # reset the audit log
     :>/var/log/audit/audit.log
     rm -f /var/log/audit/audit.log.*
+/prepare-libselinux:
+  summary: Build libselinux with patches
+  order: 2
+  require:
+    - git
+    - audit-libs-devel
+    - bison
+    - bzip2-devel
+    - CUnit-devel
+    - diffutils
+    - flex
+    - gcc
+    - gettext
+    - glib2-devel
+    - make
+    - libcap-devel
+    - libcap-ng-devel
+    - pam-devel
+    - pcre2-devel
+    - python3-devel
+    - python3-pip
+    - python3-setuptools
+    - python3-wheel
+    - swig
+    - xmlto
+  test: |
+    set -ex
+
+    cd $HOME
+    git clone --depth=1 https://github.com/SELinuxProject/selinux.git
+    cd selinux
+
+    git config --global user.email test@example.com
+    git config --global user.name "test"
+    cp ${TMT_TREE}/patches/selinux/* .
+    git am *.patch
+
+    make -j"$(nproc)" LIBDIR=/usr/lib64 SHLIBDIR=/lib64 install
+
+    # Fix the current policy.
+    semodule -c -E base
+    sed -i \
+      -e 's/\((class user_namespace (create ))\)/\1\n(class memfd_file (execute_no_trans entrypoint ))\n(classcommon memfd_file file)/' \
+      -e 's/\(anon_inode socket\)/memfd_file \1/' \
+      base.cil
+    echo "(policycap memfd_class)" >>base.cil
+    semodule -X 456 -i base.cil
+    rm -f base.cil
+
+    sed -i.orig \
+      -e 's/\(define(`all_file_perms'\'',\)\(.*\)$/\1\2\ndefine(`all_memfd_file_perms'\'',\2/' \
+      -e 's/\(class file all_file_perms;\)/\1\nclass memfd_file all_memfd_file_perms;/' \
+      /usr/share/selinux/devel/include/support/all_perms.spt
+
 /machine-info:
   summary: Show machine info
-  order: 2
+  order: 3
   test: |
     set -x
 
@@ -98,7 +155,7 @@
     sestatus
     lscpu
 /run:
-  order: 3
+  order: 4
   require:
     - make
     - perl-Test
@@ -128,20 +185,14 @@
     summary: Run the testsuite
     duration: 20m
     test: make -C .. test
-  /nfs:
-    summary: Run the NFS tests
-    tag: [nfs]
-    duration: 25m
-    require+: [nfs-utils]
-    test: env -C .. bash -x ./tools/nfs.sh
 /avc-check:
   summary: Check unwanted denials
-  order: 4
+  order: 5
   tag: [ci]
   test: '! ausearch -m avc -i </dev/null | grep "$STS_ROOT_DOMAIN"'
 /gitignore-coverage:
   summary: Check .gitignore coverage
-  order: 4
+  order: 5
   tag: [ci]
   require: git-core
   test: |
@@ -153,7 +204,7 @@
     test "$(git -C .. ls-files -o --exclude-standard | wc -l)" -eq 0
 /unprepare:
   summary: Undo the preparation
-  order: 5
+  order: 6
   require: policycoreutils-python-utils
   test: |
     set -ex

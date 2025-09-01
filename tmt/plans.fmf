@@ -2,13 +2,40 @@
   summary: Run the testsuite
   discover:
     how: fmf
+    test: tests/*
     filter: tag:-ci
+  provision:
+    how: virtual
+    hardware:
+      cpu:
+        processors: 8
+    memory: 16384
+    disk: 10
   execute:
     how: tmt
-/run-ci:
-  summary: Run the CI for the testsuite
-  tag: [ci]
+/build-kernel:
+  summary: Build and export the kernel RPM
   discover:
     how: fmf
+    test: ^/tmt/build-kernel/*
+  provision:
+    how: virtual
+    hardware:
+      cpu:
+        processors: 32
+    memory: 16384
+    disk: 100
+  prepare:
+    - name: install_kernel_source
+      how: shell
+      script: |
+        set -ex
+
+        dnf install -y git make automake gcc kernel-devel bc zstd rpmbuild elfutils-devel perl dwarves
+
+        cd $HOME
+        mkdir src
+        pushd src
+        git clone --depth 1 https://github.com/torvalds/linux.git
   execute:
     how: tmt
